@@ -146,10 +146,10 @@ static inline unsigned int VENUS_EXTRADATA_SIZE(int width, int height)
 	(void)width;
 
 	/*
-	 * In the future, calculate the size based on the w/h but just
-	 * hardcode it for now since 16K satisfies all current usecases.
+	 * VF-1397 stock Venus firmware and stock camera HAL (mm_stream_calc_offset_video)
+	 * use 8 KiB extradata padding.
 	 */
-	return 16 * 1024;
+	return 8 * 1024;
 }
 
 static inline unsigned int VENUS_Y_STRIDE(int color_fmt, int width)
