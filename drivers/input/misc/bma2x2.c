@@ -64,8 +64,8 @@
 #define BMA2X2_SENSOR_IDENTIFICATION_ENABLE
 
 #define SENSOR_NAME                 "bma2x2-accel"
-#define ABSMIN                      -512
-#define ABSMAX                      512
+#define ABSMIN                      -32768
+#define ABSMAX                      32767
 #define SLOPE_THRESHOLD_VALUE       32
 #define SLOPE_DURATION_VALUE        1
 #define INTERRUPT_LATCH_MODE        13
@@ -5086,12 +5086,20 @@ static void bma2x2_work_func(struct work_struct *work)
 			struct bma2x2_data, work);
 	struct bma2x2acc value;
 	unsigned long delay = msecs_to_jiffies(atomic_read(&bma2x2->delay));
-	
-	bma2x2_report_axis_data(bma2x2, &value);
-	
-	mutex_lock(&bma2x2->value_mutex);
-	bma2x2->value = value;
-	mutex_unlock(&bma2x2->value_mutex);
+	int err;
+
+	err = bma2x2_read_accel_xyz(bma2x2->bma2x2_client,
+			bma2x2->sensor_type, &value);
+	if (err < 0) {
+		dev_err(&bma2x2->bma2x2_client->dev,
+			"read accel data failed! err = %d\n", err);
+	} else {
+		bma2x2_report_axis_data(bma2x2, &value);
+
+		mutex_lock(&bma2x2->value_mutex);
+		bma2x2->value = value;
+		mutex_unlock(&bma2x2->value_mutex);
+	}
 	queue_delayed_work(bma2x2->data_wq, &bma2x2->work, delay);
 }
 //[Del]-Add-BEGIN by TCTSZ.for G-sensor timestamp baili.ouyang.sz@tcl.com, 2015/11/5, for PR390145
@@ -5487,8 +5495,8 @@ static void bma2x2_set_enable(struct device *dev, int enable)
 				bma2x2_pinctrl_state(bma2x2, true);
 				enable_irq(bma2x2->IRQ);
 			} else {
+				delay_ms = atomic_read(&bma2x2->delay);
 				if (!bma2x2->pdata->use_hrtimer) {
-					delay_ms = atomic_read(&bma2x2->delay);
 					queue_delayed_work(bma2x2->data_wq,
 						&bma2x2->work,
 						msecs_to_jiffies(delay_ms));
@@ -5532,11 +5540,12 @@ static void bma2x2_set_enable(struct device *dev, int enable)
 					goto mutex_exit;
 				}
 			} else {
-			if (!bma2x2->pdata->use_hrtimer)
-				cancel_delayed_work_sync(&bma2x2->work);
-			else
-				hrtimer_cancel(&bma2x2->accel_timer);
-				cancel_delayed_work_sync(&bma2x2->work);
+				if (!bma2x2->pdata->use_hrtimer) {
+					cancel_delayed_work_sync(&bma2x2->work);
+				} else {
+					hrtimer_cancel(&bma2x2->accel_timer);
+					cancel_delayed_work_sync(&bma2x2->work);
+				}
 			}
 //[Del]-Add-END by TCTSZ.baili.ouyang.sz@tcl.com, 2015/11/5, for PR390145
 			atomic_set(&bma2x2->enable, 0);
@@ -7089,7 +7098,15 @@ static void bma2x2_slope_interrupt_handle(struct bma2x2_data *bma2x2)
 static void bma2x2_read_new_data(struct bma2x2_data *bma2x2)
 {
 	struct bma2x2acc value;
+	int err;
 
+	err = bma2x2_read_accel_xyz(bma2x2->bma2x2_client,
+			bma2x2->sensor_type, &value);
+	if (err < 0) {
+		dev_err(&bma2x2->bma2x2_client->dev,
+			"read accel data failed! err = %d\n", err);
+		return;
+	}
 	bma2x2_report_axis_data(bma2x2, &value);
 	mutex_lock(&bma2x2->value_mutex);
 	bma2x2->value = value;
