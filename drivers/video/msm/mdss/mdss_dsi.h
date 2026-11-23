@@ -346,6 +346,9 @@ struct mdss_dsi_ctrl_pdata {
 	int rst_gpio;
 	int disp_en_gpio;
 	int bklt_en_gpio;
+	int lcd_power_gpio;
+	int lcd_bias_gpio;
+	bool has_lcd_power_gpios;
 	int mode_gpio;
 	int bklt_ctrl;	/* backlight ctrl */
 	bool pwm_pmi;

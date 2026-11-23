@@ -81,6 +81,38 @@ static int mdss_dsi_regulator_init(struct platform_device *pdev)
 	return rc;
 }
 
+/* VF-1397 powers the panel before applying its LCD bias. */
+static int mdss_dsi_lcd_rails_off(struct mdss_dsi_ctrl_pdata *ctrl)
+{
+	int ret;
+
+	ret = gpio_direction_output(ctrl->lcd_bias_gpio, 0);
+	if (ret)
+		return ret;
+
+	msleep(10);
+	return gpio_direction_output(ctrl->lcd_power_gpio, 0);
+}
+
+static int mdss_dsi_lcd_rails_on(struct mdss_dsi_ctrl_pdata *ctrl)
+{
+	int ret;
+
+	ret = gpio_direction_output(ctrl->lcd_power_gpio, 1);
+	if (ret)
+		return ret;
+
+	msleep(10);
+	ret = gpio_direction_output(ctrl->lcd_bias_gpio, 1);
+	if (ret) {
+		gpio_direction_output(ctrl->lcd_power_gpio, 0);
+		return ret;
+	}
+
+	msleep(50);
+	return 0;
+}
+
 static int mdss_dsi_panel_power_off(struct mdss_panel_data *pdata)
 {
 	int ret = 0;
@@ -175,6 +207,17 @@ static int mdss_dsi_panel_power_off(struct mdss_panel_data *pdata)
 #endif
 //[feature]-ADD-end by BKL bring up wanying.chen@tcl.com,2015/6/24
 
+	if (ctrl_pdata->has_lcd_power_gpios) {
+		if (mdss_dsi_pinctrl_set_state(ctrl_pdata, false))
+			pr_debug("%s: reset disable pinctrl unavailable\n", __func__);
+		ret = mdss_dsi_lcd_rails_off(ctrl_pdata);
+		if (ret) {
+			pr_err("%s: failed to turn off LCD rails: %d\n", __func__, ret);
+			return ret;
+		}
+		pr_info("VF-1397 LCD rails off\n");
+	}
+
 	if (ctrl_pdata->panel_bias_vreg) {
 		pr_debug("%s: Disabling panel bias vreg. ndx = %d\n",
 		       __func__, ctrl_pdata->ndx);
@@ -205,6 +248,7 @@ end:
 
 static int mdss_dsi_panel_power_on(struct mdss_panel_data *pdata)
 {
+	bool lcd_rails_enabled = false;
 	int ret = 0;
 	struct mdss_dsi_ctrl_pdata *ctrl_pdata = NULL;
 	int i = 0;
@@ -244,6 +288,18 @@ static int mdss_dsi_panel_power_on(struct mdss_panel_data *pdata)
 
 	i--;
 
+	/* Preserve bootloader rail levels during the continuous splash. */
+	if (ctrl_pdata->has_lcd_power_gpios &&
+	    !pdata->panel_info.cont_splash_enabled) {
+		ret = mdss_dsi_lcd_rails_on(ctrl_pdata);
+		if (ret) {
+			pr_err("%s: failed to turn on LCD rails: %d\n", __func__, ret);
+			goto error;
+		}
+		lcd_rails_enabled = true;
+		pr_info("VF-1397 LCD power then bias enabled\n");
+	}
+
 /* [Platform]-Add-BEGIN by TCTSZ.yaohui.zeng, 2015/12/17, add LCD r61318 for pixi464g*/
 #if defined(JRD_PROJECT_PIXI464G) || defined(JRD_PROJECT_PIXI464GCRICKET)
 	if (!pdata->panel_info.cont_splash_enabled){
@@ -281,6 +337,9 @@ static int mdss_dsi_panel_power_on(struct mdss_panel_data *pdata)
 #if (!defined(JRD_PROJECT_PIXI464G)) && (!defined(JRD_PROJECT_PIXI464GCRICKET))
 	if (pdata->panel_info.cont_splash_enabled ||
 		!pdata->panel_info.mipi.lp11_init) {
+		if (ctrl_pdata->has_lcd_power_gpios &&
+		    mdss_dsi_pinctrl_set_state(ctrl_pdata, true))
+			pr_debug("%s: reset enable pinctrl unavailable\n", __func__);
 	//[feature]-ADD-BEGIN by BKL bring up wanying.chen@tcl.com,2015/6/24
 	#ifdef JRD_PROJECT_PIXI3554GEVDO
 		if (mdss_dsi_pinctrl_set_state(ctrl_pdata, true))
@@ -308,6 +367,10 @@ static int mdss_dsi_panel_power_on(struct mdss_panel_data *pdata)
 
 error:
 	if (ret) {
+		if (lcd_rails_enabled && mdss_dsi_lcd_rails_off(ctrl_pdata)) {
+			pr_err("%s: failed to revert LCD rail enable\n", __func__);
+			return ret;
+		}
 		for (; i >= 0; i--)
 			msm_dss_enable_vreg(
 				ctrl_pdata->power_data[i].vreg_config,
@@ -2148,6 +2211,29 @@ int dsi_panel_device_register(struct device_node *pan_node,
 		if (!gpio_is_valid(ctrl_pdata->disp_en_gpio))
 			pr_err("%s:%d, Disp_en gpio not specified\n",
 					__func__, __LINE__);
+	}
+
+	if (of_find_property(ctrl_pdev->dev.of_node,
+			     "qcom,platform-power-en-gpio", NULL) &&
+	    of_find_property(ctrl_pdev->dev.of_node,
+			     "qcom,platform-bias-en-gpio", NULL)) {
+		ctrl_pdata->lcd_power_gpio = of_get_named_gpio(
+			ctrl_pdev->dev.of_node, "qcom,platform-power-en-gpio", 0);
+		if (ctrl_pdata->lcd_power_gpio < 0)
+			return ctrl_pdata->lcd_power_gpio;
+		ctrl_pdata->lcd_bias_gpio = of_get_named_gpio(
+			ctrl_pdev->dev.of_node, "qcom,platform-bias-en-gpio", 0);
+		if (ctrl_pdata->lcd_bias_gpio < 0)
+			return ctrl_pdata->lcd_bias_gpio;
+		rc = devm_gpio_request(&ctrl_pdev->dev, ctrl_pdata->lcd_power_gpio,
+				       "lcd_power_enable");
+		if (rc)
+			return rc;
+		rc = devm_gpio_request(&ctrl_pdev->dev, ctrl_pdata->lcd_bias_gpio,
+				       "lcd_bias_enable");
+		if (rc)
+			return rc;
+		ctrl_pdata->has_lcd_power_gpios = true;
 	}
 
 	ctrl_pdata->disp_te_gpio = of_get_named_gpio(ctrl_pdev->dev.of_node,
