@@ -198,4 +198,6 @@ source "drivers/TCT_debug/Kconfig"
 source "drivers/gpio_exp/Kconfig"
 #[Feature]-Add-END by TCTSZ. shengwang.luo@tcl.com, 2016/02/01
 
+source "drivers/android/Kconfig"
+
 endmenu

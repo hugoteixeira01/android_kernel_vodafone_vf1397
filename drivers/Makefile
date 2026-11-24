@@ -177,3 +177,5 @@ obj-$(CONFIG_TCT_DEBUG)		+= TCT_debug/
 #[Feature]-Add-BEGIN by TCTSZ. shengwang.luo@tcl.com, add GPIO expander driver, 2016/02/01
 obj-$(CONFIG_GPIO_EXP)	+= gpio_exp/
 #[Feature]-Add-END by TCTSZ. shengwang.luo@tcl.com, 2016/02/01
+
+obj-$(CONFIG_ANDROID) += android/
