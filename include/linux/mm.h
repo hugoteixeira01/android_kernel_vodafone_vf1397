@@ -42,6 +42,11 @@ extern void * high_memory;
 extern int page_cluster;
 
 #ifdef CONFIG_SYSCTL
+#ifdef CONFIG_HAVE_ARCH_MMAP_RND_BITS
+extern const int mmap_rnd_bits_min;
+extern const int mmap_rnd_bits_max;
+extern int mmap_rnd_bits __read_mostly;
+#endif
 extern int sysctl_legacy_va_layout;
 #else
 #define sysctl_legacy_va_layout 0

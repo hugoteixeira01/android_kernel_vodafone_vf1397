@@ -45,4 +45,5 @@ void umount_tree(struct mount *, int);
 struct mount *copy_tree(struct mount *, struct dentry *, int);
 bool is_path_reachable(struct mount *, struct dentry *,
 			 const struct path *root);
+void propagate_remount(struct mount *);
 #endif /* _LINUX_PNODE_H */
